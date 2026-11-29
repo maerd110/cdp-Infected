@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="cdp_infected"
+version="${file.jarVersion}"
+displayName="cdp-Infected"
+description="Infection game mode for COD Pattern."
+
+[[dependencies.cdp_infected]]
+modId="forge"
+mandatory=true
+versionRange="[47.4.0,48)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.cdp_infected]]
+modId="codpattern"
+mandatory=true
+versionRange="[0.9.3b,0.9.4)"
+ordering="AFTER"
+side="BOTH"

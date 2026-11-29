@@ -1,0 +1,44 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.parchmentmc.librarian.forgegradle' version '1.2.0.7-dev-SNAPSHOT'
+}
+
+group = 'com.cdp.infected'
+version = '1.0.4'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'parchment', version: '2023.09.03-1.20.1'
+}
+
+def coreJar = file(findProperty('codpatternJar') ?: '../build/codpattern-compat/codpattern-0.9.3b.jar')
+if (!coreJar.isFile()) throw new GradleException('Provide CDP 0.9.3b with -PcodpatternJar=<path>.')
+
+repositories {
+    maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
+    ivy {
+        name = 'localCodPattern'
+        url = coreJar.parentFile.toURI()
+        patternLayout { artifact coreJar.name }
+        metadataSources { artifact() }
+        content { includeVersion 'local.codpattern', 'codpattern', '0.9.3b' }
+    }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
+    implementation fg.deobf('local.codpattern:codpattern:0.9.3b')
+    compileOnly fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar') {
+    manifest.attributes('Implementation-Version': project.version, 'MixinConfigs': 'cdp-infected.mixins.json')
+    from 'LICENSE.txt'
+    finalizedBy 'reobfJar'
+}
+tasks.register('checkInfectedRules', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.cdp.infected.InfectedRulesTest'
+}
+tasks.named('check') { dependsOn 'checkInfectedRules' }
