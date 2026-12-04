@@ -18,6 +18,6 @@ side="BOTH"
 [[dependencies.cdp_infected]]
 modId="codpattern"
 mandatory=true
-versionRange="[0.9.3b,0.9.4)"
+versionRange="[0.9.19b,0.9.20)"
 ordering="AFTER"
 side="BOTH"

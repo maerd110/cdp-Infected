@@ -62,6 +62,9 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
         match = new InfectedMatch(this);
         roster = new InfectedRoster(this);
         var lifecycle = new ModeRoomLifecyclePort() {
+            @Override public JoinRoomResult checkTransferAdmission(ServerPlayer player, JoinRoomRequest request) {
+                return checkAdmission(player, request);
+            }
             @Override public JoinRoomResult join(ServerPlayer player, JoinRoomRequest request) {
                 return InfectedMap.this.join(player, request);
             }
@@ -111,18 +114,24 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
     @Override public void join(String desiredTeam, ServerPlayer player) { join(player); }
     @Override public void joinSpec(ServerPlayer player) { join(player, JoinRoomRequest.spectatorOnly()); }
 
-    public JoinRoomResult join(ServerPlayer player, JoinRoomRequest request) {
+    private JoinRoomResult checkAdmission(ServerPlayer player, JoinRoomRequest request) {
         if (player == null) return JoinRoomResult.failure(id, "PLAYER_MISSING", "");
         if (containsJoinedPlayer(player.getUUID())) return JoinRoomResult.success(id, "ALREADY_JOINED");
         if (request != null && request.spectator()) return JoinRoomResult.failure(id, "SPECTATOR_UNSUPPORTED", "");
         if (!isJoinable() || !termination().canJoin(id, player.getUUID()) || !ServerMapStorage.canUse(gameType()))
             return JoinRoomResult.failure(id, "PHASE_LOCKED", "");
-        if (FPSMCore.getInstance().getMapByPlayerWithSpec(player).isPresent())
+        return JoinRoomResult.success(id, "OK");
+    }
+
+    public JoinRoomResult join(ServerPlayer player, JoinRoomRequest request) {
+        JoinRoomResult admission = checkAdmission(player, request);
+        if (!admission.success() || "ALREADY_JOINED".equals(admission.code())) return admission;
+        if (FPSMCore.isMemberOfOtherRoom(player, id))
             return JoinRoomResult.failure(id, "ALREADY_IN_OTHER_ROOM", "");
         var level = player.serverLevel();
         var here = new SpawnPointData(level.dimension(), player.blockPosition(), player.getYRot(), player.getXRot());
-        if (!SpawnSafetyValidator.isSafe(level, player, here)
-                || !level.noCollision(player, player.getBoundingBox()) || !player.onGround()) {
+        if (!termination().transferring(player.getUUID()) && (!SpawnSafetyValidator.isSafe(level, player, here)
+                || !level.noCollision(player, player.getBoundingBox()) || !player.onGround())) {
             var reason = Component.translatable("message.cdp_infected.safe_entry");
             player.sendSystemMessage(reason);
             return JoinRoomResult.failure(id, "UNSAFE_RETURN_POSITION", reason.getString());
@@ -131,7 +140,7 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
         if (!containsJoinedPlayer(player.getUUID())) return JoinRoomResult.failure(id, "PHASE_LOCKED", "");
         match.initializeReadyState(player);
         publish();
-        return JoinRoomResult.success(id, "OK");
+        return admission;
     }
 
     @Override public void leave(ServerPlayer player) { leaveRoom(player); }

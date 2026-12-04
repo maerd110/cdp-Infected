@@ -4,15 +4,15 @@ plugins {
 }
 
 group = 'com.cdp.infected'
-version = '1.0.4'
+version = '1.0.5'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {
     mappings channel: 'parchment', version: '2023.09.03-1.20.1'
 }
 
-def coreJar = file(findProperty('codpatternJar') ?: '../build/codpattern-compat/codpattern-0.9.3b.jar')
-if (!coreJar.isFile()) throw new GradleException('Provide CDP 0.9.3b with -PcodpatternJar=<path>.')
+def coreJar = file(findProperty('codpatternJar') ?: '../codPattern-main/build/distributions/codpattern-main-0.9.19b/codpattern-0.9.19b.jar')
+if (!coreJar.isFile()) throw new GradleException('Provide CDP 0.9.19b with -PcodpatternJar=<path>.')
 
 repositories {
     maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
@@ -21,13 +21,13 @@ repositories {
         url = coreJar.parentFile.toURI()
         patternLayout { artifact coreJar.name }
         metadataSources { artifact() }
-        content { includeVersion 'local.codpattern', 'codpattern', '0.9.3b' }
+        content { includeVersion 'local.codpattern', 'codpattern', '0.9.19b' }
     }
 }
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
-    implementation fg.deobf('local.codpattern:codpattern:0.9.3b')
+    implementation fg.deobf('local.codpattern:codpattern:0.9.19b')
     compileOnly fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
