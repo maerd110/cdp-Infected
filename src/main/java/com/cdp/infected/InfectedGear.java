@@ -9,6 +9,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -20,6 +21,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.DeferredRegister;
@@ -32,6 +35,7 @@ import java.util.UUID;
 public final class InfectedGear {
     static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, InfectedMod.ID);
     private static final RegistryObject<Item> KNIFE = ITEMS.register("throwing_blade", ThrowingBlade::new);
+    private static final String INFECTED_BLADE_TAG = "cdp_infected_blade";
     private static final float BLADE_SPEED = 1.9f * 1.6f;
     private static final AttributeModifier SPEED = new AttributeModifier(UUID.fromString("30b011bf-be54-48ce-9020-d0220abdaf4e"),
             "Infected sprint", .15, AttributeModifier.Operation.MULTIPLY_TOTAL);
@@ -47,6 +51,7 @@ public final class InfectedGear {
         ItemStack melee = new ItemStack(Items.IRON_SWORD);
         melee.setHoverName(Component.translatable("item.cdp_infected.infected_blade"));
         melee.getOrCreateTag().putBoolean("Unbreakable", true);
+        melee.getOrCreateTag().putBoolean(INFECTED_BLADE_TAG, true);
         player.getInventory().setItem(0, melee);
         player.getInventory().setItem(1, new ItemStack(KNIFE.get(), 2));
         player.getInventory().selected = 0;
@@ -83,6 +88,21 @@ public final class InfectedGear {
         if (map instanceof InfectedMap infected && infected.side(player) == InfectedRules.Side.INFECTED
                 && infected.match.canFight(player.getUUID())) return infected;
         return null;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void bladeDamage(LivingDamageEvent event) {
+        var source = event.getSource();
+        if (!source.is(DamageTypes.PLAYER_ATTACK) || !(source.getDirectEntity() instanceof ServerPlayer attacker)
+                || !(event.getEntity() instanceof ServerPlayer victim)) return;
+        var blade = attacker.getMainHandItem();
+        var tag = blade.getTag();
+        if (!blade.is(Items.IRON_SWORD) || tag == null || !tag.getBoolean(INFECTED_BLADE_TAG)) return;
+        var map = activeMap(attacker);
+        if (map == null || !map.match.isOrdinarySurvivor(victim)) return;
+
+        // Apply the lethal amount after armor, resistance and absorption have reduced the hit.
+        event.setAmount(Math.max(event.getAmount(), victim.getHealth()));
     }
 
     @SubscribeEvent

@@ -69,6 +69,14 @@ final class InfectedMatch implements ModeRoomTickPort, ModeCombatEventPort, Mode
     private boolean current() { return generation != null && !map.recoveryBlocked() && map.termination().valid(roomId(), generation); }
     boolean canFight(UUID id) { return phase == Phase.PLAYING && alive.contains(id) && current(); }
 
+    boolean isOrdinarySurvivor(ServerPlayer victim) {
+        UUID id = victim.getUUID();
+        if (id.equals(finalSurvivor) || !canFight(id) || map.side(victim) != SURVIVORS) return false;
+        // The final survivor can change during the same tick as a conversion.
+        return members().stream().anyMatch(player -> player != victim && alive.contains(player.getUUID())
+                && map.side(player) == SURVIVORS);
+    }
+
     List<ServerPlayer> members() {
         return map.onlineRoster().stream().filter(player -> !map.termination().playerPending(player.getUUID())).toList();
     }
