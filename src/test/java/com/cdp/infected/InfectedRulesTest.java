@@ -1,5 +1,7 @@
 package com.cdp.infected;
 
+import com.cdp.infected.client.InfectedMinimapTest;
+
 public final class InfectedRulesTest {
     public static void main(String[] args) {
         var rules = new InfectedRules();
@@ -10,6 +12,7 @@ public final class InfectedRulesTest {
         require(rules.winner(1, 0) == InfectedRules.Side.SURVIVORS, "infected side forfeited");
         for (int i = 0; i < 6000; i++) rules.tick();
         require(rules.remaining() == 0 && rules.winner(1, 7) == InfectedRules.Side.SURVIVORS, "survivor wins at time limit");
+        InfectedMinimapTest.run();
     }
 
     private static void require(boolean condition, String label) {

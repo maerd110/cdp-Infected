@@ -3,6 +3,7 @@ package com.cdp.infected.client;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientModeRuntimeState;
+import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.client.gui.overlay.TdmHudOverlay;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
@@ -55,13 +56,23 @@ public final class InfectedHud {
         int timer = Math.max(0, snapshot.remainingTimeTicks() - (int) Math.min(Integer.MAX_VALUE, elapsed));
         int center = width / 2;
         int bar = Math.min(101, Math.max(64, width / 6));
+        var minimap = MinimapClient.visibleBounds(height).orElse(null);
+        if (minimap != null) center = Math.max(center, minimap.right() + bar + 7);
         int top = 6;
         Font font = mc.font;
         drawTeam(gui, font, snapshot, "infected", InfectedMod.RED, center - bar - 3, bar, top, true);
         drawTeam(gui, font, snapshot, "survivors", InfectedMod.BLUE, center + 3, bar, top, false);
         var roster = ClientMatchState.teamPlayersSnapshot();
-        drawRoster(gui, mc, roster.getOrDefault("infected", List.of()), center - bar - 7, top, center - bar - 11, true, InfectedMod.RED);
-        drawRoster(gui, mc, roster.getOrDefault("survivors", List.of()), center + bar + 7, top, center - bar - 11, false, InfectedMod.BLUE);
+        var infected = roster.getOrDefault("infected", List.of());
+        int leftSpace = center - bar - 11;
+        int leftTop = top;
+        if (minimap != null) {
+            int beside = leftSpace - minimap.right();
+            if (beside >= 15 * Math.min(5, infected.size())) leftSpace = beside;
+            else leftTop = minimap.bottom() + 4;
+        }
+        drawRoster(gui, mc, infected, center - bar - 7, leftTop, leftSpace, true, InfectedMod.RED);
+        drawRoster(gui, mc, roster.getOrDefault("survivors", List.of()), center + bar + 7, top, width - center - bar - 11, false, InfectedMod.BLUE);
 
         String winner = value(snapshot, "winner");
         String phase = snapshot.phaseKey();
@@ -76,7 +87,7 @@ public final class InfectedHud {
         if ("PLAYING".equals(phase) && mc.player.isSpectator()) {
             int respawn = Math.max(0, integer(snapshot, "respawn") - (int) Math.min(Integer.MAX_VALUE, elapsed));
             label(gui, font, respawn == 0 ? Component.translatable("hud.cdp_infected.spawning")
-                    : Component.translatable("hud.cdp_infected.respawn", (respawn + 19) / 20), center, height / 2 + 22);
+                    : Component.translatable("hud.cdp_infected.respawn", (respawn + 19) / 20), width / 2, height / 2 + 22);
         } else if (!mc.player.isSpectator() && !"ENDED".equals(phase)) {
             String side = value(snapshot, "team");
             var gameplay = TdmHudOverlay.INSTANCE;

@@ -395,6 +395,13 @@ final class InfectedMatch implements ModeRoomTickPort, ModeCombatEventPort, Mode
         if (winner != null) values.put("winner", ModePlayerValue.ofString(winner.id));
         values.put("respawn", ModePlayerValue.ofInt(respawns.getOrDefault(viewer.getUUID(), 0)));
         values.put("mapDimension", ModePlayerValue.ofString(map.dimensionId()));
+        if (phase == Phase.PLAYING) {
+            var bounds = map.getMapArea().getBlockInclusiveAABB();
+            values.put("minimapMinX", ModePlayerValue.ofInt((int) bounds.minX));
+            values.put("minimapMinZ", ModePlayerValue.ofInt((int) bounds.minZ));
+            values.put("minimapMaxX", ModePlayerValue.ofInt((int) bounds.maxX));
+            values.put("minimapMaxZ", ModePlayerValue.ofInt((int) bounds.maxZ));
+        }
         return new ModeRuntimeStateSnapshot(roomId().encode(), voteId == 0 ? phase.name() : "START_VOTE",
                 remaining(), List.of(), values, List.of(), map.getServerLevel().getGameTime());
     }
