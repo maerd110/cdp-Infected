@@ -70,7 +70,12 @@ public final class InfectedGameTests {
         level.addNewPlayer(admin);
         seq.thenExecuteAfter(2, () -> {
             var tool = new ItemStack(InfectedDeployment.ITEM.get());
+            tool.getOrCreateTag();
+            admin.setItemInHand(InteractionHand.MAIN_HAND, tool);
+            var emptyTagDraft = current(admin);
+            test.assertTrue(emptyTagDraft != null && current(admin) == emptyTagDraft, "Empty NBT keeps the draft");
             tool.getOrCreateTag().putString("custom", "old");
+            test.assertTrue(current(admin) != emptyTagDraft, "Changed NBT invalidates the draft");
             for (var p : players) p.setItemInHand(InteractionHand.MAIN_HAND, tool.copy());
             test.assertTrue(current(guest) == null, "Operator permission");
             var session = current(admin).session;

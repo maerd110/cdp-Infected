@@ -61,7 +61,14 @@ public final class InfectedStorage implements ModeMapMutationProvider {
         var holder = new SaveHolder.Builder<>(MapData.CODEC)
                 .withReadHandler(INSTANCE::load)
                 .withWriteHandler(manager -> FpsMatchMapRegistry.listMaps(TYPE).forEach(map ->
-                        manager.saveMapInBatch(TYPE, map.getMapName(), () -> INSTANCE.save(map, manager))))
+                        manager.saveMapInBatch(TYPE, map.getMapName(), () -> {
+                            if (InfectedMod.EXTENDED) INSTANCE.save(map, manager);
+                            else {
+                                var snapshot = INSTANCE.capturePayload(map);
+                                InfectedDefinition.originalEdit(snapshot, "", -1,
+                                        () -> manager.saveData(snapshot, map.getMapName(), true));
+                            }
+                        })))
                 .build();
         event.registerMapData(MapData.class,
                 new MapStorageRegistration(TYPE, InfectedMod.ID, TYPE, List.of(), InfectedDefinition.INSTANCE, null), holder);

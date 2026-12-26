@@ -25,6 +25,8 @@ enum InfectedDefinition implements MapStorageRegistration.DefinitionPolicy {
     private record Mutation(MapData before, String field, int removed) {}
     private static final ThreadLocal<Mutation> LEGACY = new ThreadLocal<>();
 
+    public boolean requireUnchangedBatchDefinition() { return true; }
+
     static void originalEdit(MapData before, String field, int removed, Runnable write) {
         if (LEGACY.get() != null) throw new IllegalStateException("Nested legacy edit");
         LEGACY.set(new Mutation(before,field,removed));

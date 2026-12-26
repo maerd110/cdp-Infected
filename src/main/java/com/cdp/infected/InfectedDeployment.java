@@ -95,7 +95,7 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
 
         Draft(ServerPlayer player) {
             tool = player.getMainHandItem();
-            tag = tool.hasTag() ? tool.getTag().copy() : null;
+            tag = tool.getTag() == null ? null : tool.getTag().copy();
             dimension = player.level().dimension();
         }
 
