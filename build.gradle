@@ -1,3 +1,7 @@
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
 plugins {
     id 'net.minecraftforge.gradle' version '6.0.54'
     id 'org.parchmentmc.librarian.forgegradle' version '1.2.0.7-dev-SNAPSHOT'
@@ -9,36 +13,97 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {
     mappings channel: 'parchment', version: '2023.09.03-1.20.1'
+    runs {
+        configureEach {
+            workingDirectory project.file(findProperty('deploymentRunDir') ?: "build/infected-qa/${name}")
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', layout.buildDirectory.file('createSrgToMcp/output.srg').get().asFile.absolutePath
+            mods {
+                cdp_infected { source sourceSets.main }
+            }
+        }
+        client { }
+        server { args '--nogui' }
+        gameTestServer {
+            workingDirectory project.file(findProperty('gameTestRunDir') ?: 'build/infected-qa/gametest')
+            jvmArgs '--add-modules=jdk.random'
+            property 'forge.enabledGameTestNamespaces', 'cdp_infected'
+        }
+    }
 }
 
-def coreJar = file(findProperty('codpatternJar') ?: '../codPattern-main/build/distributions/codpattern-main-0.9.19b/codpattern-0.9.19b.jar')
-if (!coreJar.isFile()) throw new GradleException('Provide CDP 0.9.19b with -PcodpatternJar=<path>.')
-
-repositories {
-    maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
-    ivy {
-        name = 'localCodPattern'
-        url = coreJar.parentFile.toURI()
-        patternLayout { artifact coreJar.name }
-        metadataSources { artifact() }
-        content { includeVersion 'local.codpattern', 'codpattern', '0.9.19b' }
+def coreJar = file(findProperty('codpatternJar') ?: "../../outputs/CDP-deployment-${codpattern_commit.take(7)}/candidate/codpattern-${codpattern_version}.jar")
+def verifyHost = { File coreJarFile, expected256, expected512 ->
+    if (!coreJarFile.isFile()) throw new GradleException("Supply the full CodPattern ${codpattern_version} distribution with -PcodpatternJar=... (missing ${coreJarFile})")
+    new JarFile(coreJarFile).withCloseable { jar ->
+        def manifest = jar.manifest?.mainAttributes
+        if (manifest?.getValue('Specification-Title') != 'codpattern' ||
+                manifest.getValue('Implementation-Version') != codpattern_version || !jar.getEntry('META-INF/jarjar/metadata.json')) {
+            throw new GradleException("Expected COD Pattern ${codpattern_version} at ${coreJarFile}")
+        }
     }
+    def digest = MessageDigest.getInstance('SHA-512')
+    def sha256 = MessageDigest.getInstance('SHA-256')
+    coreJarFile.withInputStream { stream ->
+        new DigestInputStream(new DigestInputStream(stream, digest), sha256).transferTo(OutputStream.nullOutputStream())
+    }
+    if (digest.digest().encodeHex().toString() != expected512 || sha256.digest().encodeHex().toString() != expected256) {
+        throw new GradleException("COD Pattern distribution digest mismatch: ${coreJarFile}")
+    }
+}
+verifyHost(coreJar, codpattern_sha256, codpattern_sha512)
+def hostCoordinate = "${codpattern_version}-${codpattern_sha256}"
+repositories {
+    exclusiveContent {
+        forRepository { repositories.ivy {
+            name = 'localCodPattern'
+            url = coreJar.parentFile.toURI()
+            patternLayout { artifact coreJar.name }
+            metadataSources { artifact() }
+        } }
+        forRepositories(fg.repository)
+        filter { includeModule 'local.codpattern', 'cod-pattern' }
+    }
+    maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
 }
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
-    implementation fg.deobf('local.codpattern:codpattern:0.9.19b')
-    compileOnly fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
+    implementation fg.deobf("local.codpattern:cod-pattern:${hostCoordinate}")
+    implementation fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
 }
+
+tasks.named('processResources', ProcessResources) {
+    inputs.properties(mod_version: version, codpattern_min_version: codpattern_min_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(mod_version: version, codpattern_min_version: codpattern_min_version)
+    }
+}
+
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('jar') {
-    manifest.attributes('Implementation-Version': project.version, 'MixinConfigs': 'cdp-infected.mixins.json')
+    exclude '**/*GameTests*.class', 'data/cdp_infected/structures/empty.nbt'
+    manifest.attributes('Implementation-Version': project.version)
     from 'LICENSE.txt'
     finalizedBy 'reobfJar'
 }
+
 tasks.register('checkInfectedRules', JavaExec) {
     dependsOn testClasses
+    workingDir layout.buildDirectory.get().asFile
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.cdp.infected.InfectedRulesTest'
 }
 tasks.named('check') { dependsOn 'checkInfectedRules' }
+
+if (hasProperty('baselineJar')) {
+    def original = file(property('baselineJar'))
+    verifyHost(original, '270c9c2499151e9486e51a025f6feed9781f83bf827a23d7d0165a6388937713',
+            '062a60d8fe95ae743243fe49b219aedb31f80ec9402f5f57db93b178d43f9ca34ad84f6e57fe9a3c07d0aaa05db59f9ab0786b1398c0c1ad2664d69969c45dc2')
+    def compileBaseline = tasks.register('compileInfectedBaseline', JavaCompile) {
+        source = fileTree('src/main/java') { exclude '**/v2/**', '**/*GameTests*.java' }
+        classpath = sourceSets.main.compileClasspath.filter { !it.name.startsWith('cod-pattern-') } + files(original)
+        destinationDirectory = layout.buildDirectory.dir('classes/java/v1')
+    }
+    tasks.named('check') { dependsOn compileBaseline }
+}

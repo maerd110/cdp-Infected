@@ -31,6 +31,20 @@ public final class InfectedMod implements ModeModule, GameModeRuntimeProvider {
             new TeamDescriptor("infected", "team.cdp_infected.infected", "team.cdp_infected.infected", RED),
             new TeamDescriptor("survivors", "team.cdp_infected.survivors", "team.cdp_infected.survivors", BLUE));
 
+    private static boolean hasExtensions() {
+        try {
+            ModeModule.class.getMethod("deploymentProviders");
+            Class.forName("com.cdp.codpattern.app.match.deployment.api.DeploymentAccess")
+                    .getMethod("toolPoint", net.minecraft.server.level.ServerPlayer.class,
+                            Class.forName("com.cdp.codpattern.app.match.deployment.api.DeploymentAccess$Handle"),
+                            RoomId.class, String.class, String.class, net.minecraft.core.BlockPos.class);
+            return true;
+        } catch (NoSuchMethodException legacy) { return false; }
+        catch (ClassNotFoundException broken) { throw new IllegalStateException("Incomplete deployment API", broken); }
+    }
+
+    static final boolean EXTENDED = hasExtensions();
+
     public InfectedMod() {
         InfectedGear.ITEMS.register(FMLJavaModLoadingContext.get().getModEventBus());
         InfectedDeployment.register(FMLJavaModLoadingContext.get().getModEventBus());
@@ -45,7 +59,7 @@ public final class InfectedMod implements ModeModule, GameModeRuntimeProvider {
 
     @Override
     public List<GameModeDefinition> definitions() {
-        return List.of(new GameModeDefinition(TYPE, List.of(), "mode.cdp_infected.lobby",
+        return List.of(new GameModeDefinition(TYPE, List.of(), EXTENDED ? NAME : "mode.cdp_infected.lobby",
                 "mode.cdp_infected.room", "mode.cdp_infected.create_hint", TEAMS,
                 ModeFamily.PVP_TEAM, TeamPolicy.DYNAMIC_TEAMS, JoinPolicy.WAITING_ONLY,
                 LifecycleKind.WAITING_START_PLAYING_ENDED, ScoreboardKind.TEAM_SCORE,

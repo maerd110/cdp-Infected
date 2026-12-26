@@ -12,7 +12,10 @@ public final class InfectedRulesTest {
         require(rules.winner(1, 0) == InfectedRules.Side.SURVIVORS, "infected side forfeited");
         for (int i = 0; i < 6000; i++) rules.tick();
         require(rules.remaining() == 0 && rules.winner(1, 7) == InfectedRules.Side.SURVIVORS, "survivor wins at time limit");
+        require(InfectedRules.REVEAL_TICKS == 240 && InfectedRules.INITIAL_TICKS == 3000
+                && InfectedRules.RESPAWN_TICKS == 60, "phase durations");
         InfectedMinimapTest.run();
+        System.out.println("PASS InfectedRulesTest and InfectedMinimapTest");
     }
 
     private static void require(boolean condition, String label) {

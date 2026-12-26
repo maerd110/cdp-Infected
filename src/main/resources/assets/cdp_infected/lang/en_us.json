@@ -1,6 +1,6 @@
 {
   "mode.cdp_infected.name": "Infected",
-  "mode.cdp_infected.lobby": "Infected",
+  "mode.cdp_infected.lobby": "Infected ⚠ Warning: Non-milsim content",
   "mode.cdp_infected.warning": "Warning: Non-milsim content",
   "mode.cdp_infected.room": "Infected Rooms",
   "mode.cdp_infected.create_hint": "Take the Infected Deployment Tool from the CDP Tools and Items creative tab to set the arena and both spawn pools.",
@@ -57,5 +57,6 @@
   "deploy.cdp_infected.locked": "The match has started or this map is locked.",
   "deploy.cdp_infected.stale": "The map or editor state has changed. Reload it and try again.",
   "deploy.cdp_infected.save_failed": "Saving failed. Check the map state and try again.",
-  "deploy.cdp_infected.waiting": "Waiting for the server…"
+  "deploy.cdp_infected.waiting": "Waiting for the server…",
+  "mode.cdp_infected.name.subtitle": "Warning: Non-milsim content"
 }

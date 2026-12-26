@@ -8,7 +8,6 @@ import com.cdp.codpattern.client.gui.overlay.TdmHudOverlay;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.infected.InfectedMod;
-import com.cdp.infected.client.mixin.ThrowableHudAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -44,7 +43,7 @@ public final class InfectedHud {
             return;
         }
         var snapshot = ClientModeRuntimeState.snapshot(room).orElse(null);
-        if (snapshot == null || !switch (snapshot.phaseKey()) {
+        if (snapshot == null || !room.equals(snapshot.roomKey()) || !switch (snapshot.phaseKey()) {
             case "COUNTDOWN", "PLAYING", "ENDED" -> true;
             default -> false;
         }) return;
@@ -98,7 +97,7 @@ public final class InfectedHud {
             if ("survivors".equals(side)
                     || !ThrowableInventoryService.getDisplayStack(mc.player, ThrowableInventoryService.SLOT_ONE).isEmpty()
                     || !ThrowableInventoryService.getDisplayStack(mc.player, ThrowableInventoryService.SLOT_TWO).isEmpty()) {
-                ((ThrowableHudAccessor) gameplay).cdpInfected$renderThrowableSlots(gui, font, width, height);
+                ThrowableSlots.draw(gameplay, gui, font, width, height);
             }
         }
     }

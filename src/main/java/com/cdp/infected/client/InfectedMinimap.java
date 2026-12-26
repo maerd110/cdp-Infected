@@ -25,7 +25,7 @@ public final class InfectedMinimap {
     public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         String room = ClientMatchState.roomContextName();
-        var session = room.startsWith(InfectedMod.TYPE + "|") ? MinimapClient.currentSession().orElse(null) : null;
+        var session = room != null && room.startsWith(InfectedMod.TYPE + "|") ? MinimapClient.currentSession().orElse(null) : null;
         // A phase change can arrive before the next runtime snapshot.
         var snapshot = session != null && "PLAYING".equals(ClientMatchState.currentPhase())
                 ? ClientModeRuntimeState.snapshot(room).orElse(null) : null;

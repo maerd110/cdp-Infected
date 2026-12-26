@@ -1,6 +1,6 @@
 {
   "mode.cdp_infected.name": "感染战",
-  "mode.cdp_infected.lobby": "感染战 §6⚠§r 警告：非军事模拟内容",
+  "mode.cdp_infected.lobby": "感染战 ⚠ 警告：非军事模拟内容",
   "mode.cdp_infected.warning": "警告：非军事模拟内容",
   "mode.cdp_infected.room": "感染战房间",
   "mode.cdp_infected.create_hint": "从创造物品栏的「CDP 工具与物品」取出感染战部署工具，设置地图范围和双方出生／复活点。",
@@ -57,5 +57,6 @@
   "deploy.cdp_infected.locked": "比赛进行中或地图暂不可编辑。",
   "deploy.cdp_infected.stale": "地图或编辑状态已更新，请重载后再修改。",
   "deploy.cdp_infected.save_failed": "保存失败，请检查地图状态后再试。",
-  "deploy.cdp_infected.waiting": "正在等待服务器……"
+  "deploy.cdp_infected.waiting": "正在等待服务器……",
+  "mode.cdp_infected.name.subtitle": "警告：非军事模拟内容"
 }
