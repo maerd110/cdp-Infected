@@ -58,5 +58,11 @@
   "deploy.cdp_infected.stale": "地图或编辑状态已更新，请重载后再修改。",
   "deploy.cdp_infected.save_failed": "保存失败，请检查地图状态后再试。",
   "deploy.cdp_infected.waiting": "正在等待服务器……",
-  "mode.cdp_infected.name.subtitle": "警告：非军事模拟内容"
+  "mode.cdp_infected.name.subtitle": "警告：非军事模拟内容",
+  "deploy.cdp_infected.need_both": "双方阵营都需要出生点。",
+  "deployment.cdp_infected.infected.spawns": "阵营出生点",
+  "deployment.cdp_infected.infected.INITIAL": "阵营出生点",
+  "deployment.cdp_infected.infected.infected": "感染者",
+  "deployment.cdp_infected.infected.survivors": "幸存者",
+  "deployment.cdp_infected.infected.pos": "阵营出生点"
 }

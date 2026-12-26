@@ -58,5 +58,11 @@
   "deploy.cdp_infected.stale": "The map or editor state has changed. Reload it and try again.",
   "deploy.cdp_infected.save_failed": "Saving failed. Check the map state and try again.",
   "deploy.cdp_infected.waiting": "Waiting for the server…",
-  "mode.cdp_infected.name.subtitle": "Warning: Non-milsim content"
+  "mode.cdp_infected.name.subtitle": "Warning: Non-milsim content",
+  "deploy.cdp_infected.need_both": "Both sides need spawn points.",
+  "deployment.cdp_infected.infected.spawns": "Team Spawns",
+  "deployment.cdp_infected.infected.INITIAL": "Team Spawns",
+  "deployment.cdp_infected.infected.infected": "Infected",
+  "deployment.cdp_infected.infected.survivors": "Survivors",
+  "deployment.cdp_infected.infected.pos": "Team Spawns"
 }

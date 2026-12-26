@@ -2,6 +2,8 @@ package com.cdp.infected;
 
 import com.cdp.codpattern.app.match.extension.ModeHeldToolPreviewContributor;
 import com.cdp.codpattern.app.match.management.MapNameValidation;
+import com.cdp.codpattern.app.match.management.MapManagementService;
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.compat.fpsmatch.map.FpsMatchMapRegistry;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
@@ -69,7 +71,17 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
         return Component.translatable("deploy.cdp_infected." + key, args);
     }
 
-    private static final class Draft {
+    interface Bridge {
+        Component submit(ServerPlayer player, Draft draft, int index, SpawnPointData addition);
+    }
+    static Bridge bridge;
+
+    static final class Draft {
+        String revision;
+        DeploymentPicking.Hit first, second;
+        UUID pending;
+        int expires;
+        final net.minecraft.nbt.CompoundTag tag;
         final ItemStack tool;
         final ResourceKey<Level> dimension;
         UUID session = UUID.randomUUID();
@@ -83,10 +95,13 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
 
         Draft(ServerPlayer player) {
             tool = player.getMainHandItem();
+            tag = tool.hasTag() ? tool.getTag().copy() : null;
             dimension = player.level().dimension();
         }
 
         void select(InfectedMap next) {
+            revision = next == null ? "" : MapManagementService.revision(next.getServerLevel().getServer(), next.roomId());
+            first = second = null;
             map = next;
             saved = next == null ? null : InfectedStorage.INSTANCE.capturePayload(next);
             layer = Layer.BOUNDS;
@@ -97,16 +112,26 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
     }
 
     private static boolean allowed(ServerPlayer player) {
-        return ToolAccessHelper.hasAdminAccess(player) && FPSMCore.initialized()
+        return player.isAlive() && player.connection != null && player.connection.connection.isConnected()
+                && ToolAccessHelper.hasAdminAccess(player) && FPSMCore.initialized()
                 && FPSMCore.getInstance().getMapByPlayerWithSpec(player).isEmpty();
     }
 
-    private static Draft current(ServerPlayer player) {
-        if (!allowed(player) || !player.getMainHandItem().is(ITEM.get())) return null;
+    static Draft current(ServerPlayer player) {
+        if (!allowed(player) || !player.getMainHandItem().is(ITEM.get())) {
+            drafts.remove(player);
+            return null;
+        }
         var draft = drafts.get(player);
-        if (draft == null || draft.tool != player.getMainHandItem() || !draft.dimension.equals(player.level().dimension())) {
+        if (draft == null || draft.tool != player.getMainHandItem()
+                || !java.util.Objects.equals(draft.tag,draft.tool.getTag()) || !draft.dimension.equals(player.level().dimension())) {
             draft = new Draft(player);
             drafts.put(player, draft);
+        }
+        if (draft.pending != null && player.server.getTickCount() - draft.expires >= 0) {
+            draft.pending = null;
+            draft.status = text("stale");
+            draft.session = UUID.randomUUID();
         }
         return draft;
     }
@@ -137,16 +162,23 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
         if (!player.serverLevel().hasChunkAt(clicked)
                 || player.getEyePosition().distanceToSqr(Vec3.atCenterOf(clicked)) > Math.pow(player.getBlockReach() + 1, 2))
             return text("out_of_reach");
+        var hit = DeploymentPicking.trace(player.serverLevel(),player.getEyePosition(),player.getLookAngle());
+        if (!hit.valid() || !hit.block().equals(clicked)) return text("out_of_reach");
         if (draft.layer == Layer.BOUNDS) {
             if (!insideWorld(player.serverLevel(), clicked)) return text("invalid_bounds");
-            if (action == ToolInteractionAction.LEFT_CLICK_BLOCK) draft.a = clicked.immutable();
-            else draft.b = clicked.immutable();
+            if (action == ToolInteractionAction.LEFT_CLICK_BLOCK) {
+                draft.a = clicked.immutable();
+                draft.first = hit;
+            } else {
+                draft.b = clicked.immutable();
+                draft.second = hit;
+            }
             return text("marked", action == ToolInteractionAction.LEFT_CLICK_BLOCK ? "A" : "B", clicked.toShortString());
         }
         if (action != ToolInteractionAction.LEFT_CLICK_BLOCK) return text("point_help");
         if (draft.map == null) return text("need_map");
         BlockPos feet = clicked.above();
-        var spawn = new SpawnPointData(draft.dimension, feet, player.getYRot(), 0);
+        var spawn = new SpawnPointData(draft.dimension, feet, net.minecraft.util.Mth.wrapDegrees(player.getYRot()), 0);
         if (!draft.saved.areaData().getBlockInclusiveAABB().contains(Vec3.atBottomCenterOf(feet))
                 || !draft.saved.areaData().getBlockInclusiveAABB().contains(Vec3.atCenterOf(feet.above())))
             return text("outside");
@@ -158,9 +190,11 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
         var points = new ArrayList<>(points(draft));
         int index = 0;
         while (index < points.size() && !points.get(index).getPosition().equals(feet)) index++;
+        if (!DeploymentPicking.standing(level, feet, null).isEmpty()) return text("unsafe_point");
+        if (bridge != null) return bridge.submit(player,draft,index,spawn);
         if (index == points.size()) points.add(spawn);
         else points.set(index, spawn);
-        savePoints(draft, points);
+        savePoints(draft, points, -1);
         draft.point = index;
         return text("point_saved", draft.layer.label(), feet.toShortString());
     }
@@ -168,6 +202,7 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
     static InfectedDeployNetwork.View act(ServerPlayer player, UUID session, Action action, String value) {
         var draft = current(player);
         if (draft == null) return null;
+        if (draft.pending != null) return view(draft);
         if (!draft.session.equals(session)) {
             draft.status = text("stale");
             return view(draft);
@@ -213,8 +248,9 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
             case REMOVE -> {
                 var points = new ArrayList<>(points(draft));
                 if (draft.point >= points.size()) yield text("no_points");
+                if (bridge != null) yield bridge.submit(player,draft,draft.point,null);
                 points.remove(draft.point);
-                savePoints(draft, points);
+                savePoints(draft, points, draft.point);
                 draft.point = Math.max(0, Math.min(draft.point, points.size() - 1));
                 yield text("point_removed");
             }
@@ -231,6 +267,10 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
         if (draft.map == null) {
             var name = MapNameValidation.validate(value);
             if (!name.valid()) return Component.translatable("screen.codpattern.map_admin.result.invalid_name");
+            if (bridge != null) {
+                draft.name = name.normalized();
+                return bridge.submit(player,draft,-1,null);
+            }
             var result = MapCreationService.instance().createMap(player, TYPE, name.normalized(), draft.a, draft.b);
             if (result.success()) {
                 draft.select((InfectedMap) result.map());
@@ -240,8 +280,9 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
         }
         var old = draft.saved;
         if (!canKeep(area, old.survivorSpawns()) || !canKeep(area, old.infectedSpawns())) return text("excluded_points");
+        if (bridge != null) return bridge.submit(player,draft,-1,null);
         commit(draft, new MapData(TYPE, old.mapName(), old.levelName(), area, old.survivorSpawns(),
-                old.infectedSpawns(), old.matchEndTeleportPoint()));
+                old.infectedSpawns(), old.matchEndTeleportPoint()), -1);
         draft.a = draft.b = null;
         return text("bounds_saved");
     }
@@ -252,16 +293,45 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
                 && bounds.contains(Vec3.atCenterOf(point.getPosition().above())));
     }
 
-    private static void savePoints(Draft draft, List<SpawnPointData> points) {
+    private static void savePoints(Draft draft, List<SpawnPointData> points, int removed) {
         var old = draft.saved;
         commit(draft, new MapData(TYPE, old.mapName(), old.levelName(), old.areaData(),
                 draft.layer == Layer.SURVIVORS ? points : old.survivorSpawns(),
-                draft.layer == Layer.INFECTED ? points : old.infectedSpawns(), old.matchEndTeleportPoint()));
+                draft.layer == Layer.INFECTED ? points : old.infectedSpawns(), old.matchEndTeleportPoint()), removed);
     }
 
-    private static void commit(Draft draft, MapData value) {
-        InfectedStorage.update(draft.map, value);
+    private static void commit(Draft draft, MapData value, int removed) {
+        var server = draft.map.getServerLevel().getServer();
+        if (!draft.revision.equals(MapManagementService.revision(server,draft.map.roomId())))
+            throw new IllegalStateException("Stale legacy tool");
+        String field = switch (draft.layer) {
+            case SURVIVORS -> InfectedDefinition.SURVIVORS;
+            case INFECTED -> InfectedDefinition.INFECTED;
+            case BOUNDS -> "";
+        };
+        draft.map = InfectedStorage.update(draft.map, value, field, removed);
+        draft.revision = MapManagementService.revision(server,draft.map.roomId());
         draft.saved = InfectedStorage.INSTANCE.capturePayload(draft.map);
+    }
+
+    static void completed(ServerPlayer player, Draft draft, UUID operation, String name,
+                          int index, boolean deleting, boolean success, String error) {
+        if (drafts.get(player) != draft || !operation.equals(draft.pending)) return;
+        draft.pending = null;
+        if (current(player) != draft) return;
+        Layer layer = draft.layer;
+        boolean creating = draft.map == null;
+        InfectedMap refreshed = success ? find(name,player.serverLevel()) : null;
+        if (refreshed != null) {
+            draft.select(refreshed);
+            draft.layer = creating ? Layer.SURVIVORS : layer;
+            draft.point = Math.max(0,Math.min(index,points(draft).size()-1));
+            draft.status = index < 0 ? text("bounds_saved") : deleting ? text("point_removed")
+                    : text("point_saved",layer.label(), points(draft).get(draft.point).getPosition().toShortString());
+        } else draft.status = text("stale".equals(error) ? "stale" : "save_failed");
+        draft.session = UUID.randomUUID();
+        InfectedDeployNetwork.show(player,view(draft),false);
+        player.displayClientMessage(draft.status,true);
     }
 
     private static List<SpawnPointData> points(Draft draft) {
@@ -294,6 +364,7 @@ public final class InfectedDeployment extends CreatorToolItem implements WorldTo
     }
 
     private static String issue(Draft draft) {
+        if (draft.pending != null) return "waiting";
         if (draft.map == null) return null;
         if (!InfectedStorage.editable(draft.map)) return "locked";
         return draft.saved.equals(InfectedStorage.INSTANCE.capturePayload(draft.map)) ? null : "stale";

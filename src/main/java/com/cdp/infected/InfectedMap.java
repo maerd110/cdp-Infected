@@ -22,7 +22,6 @@ import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 import com.phasetranscrystal.fpsmatch.core.map.EndTeleportMap;
 import com.phasetranscrystal.fpsmatch.core.map.SpawnSafetyValidator;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -46,15 +45,14 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
     private final ModeRoomHandle handle;
     final InfectedMatch match;
     private final InfectedRoster roster;
-    private AreaData arena;
     private SpawnPointData exit;
 
     public InfectedMap(ServerLevel level, String name, AreaData area) {
         super(level, name, area, InfectedMod.TYPE);
-        arena = area;
         id = RoomId.of(gameType(), name);
         for (Side side : Side.values()) {
             var team = addTeam(side.id, CAPACITY).getPlayerTeam();
+            if (com.cdp.codpattern.app.match.management.MapMutationResources.borrowingScoreboardTeams()) continue;
             team.setColor(side == INFECTED ? ChatFormatting.RED : ChatFormatting.AQUA);
             team.setAllowFriendlyFire(false);
             team.setNameTagVisibility(Team.Visibility.HIDE_FOR_OTHER_TEAMS);
@@ -194,13 +192,6 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
     @Override public String modeDisplayNameKey() { return InfectedMod.NAME; }
     @Override public List<TeamDescriptor> teamDescriptors() { return InfectedMod.TEAMS; }
     @Override public AreaData mapArea() { return getMapArea(); }
-    @Override public AreaData getMapArea() { return arena; }
-    void setArena(AreaData area) {
-        if (arena.equals(area)) return;
-        arena = area;
-        getSpectatorTeam().setAllSpawnPointData(List.of(new SpawnPointData(getServerLevel().dimension(),
-                BlockPos.containing(area.getAABB().getCenter()), 0, 0)));
-    }
     @Override public String dimensionId() { return getServerLevel().dimension().location().toString(); }
     @Override public String phaseName() { return match.phase().name(); }
     @Override public boolean isWaitingPhase() { return match.waiting(); }

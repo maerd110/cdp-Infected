@@ -49,6 +49,16 @@ public final class InfectedMod implements ModeModule, GameModeRuntimeProvider {
         InfectedGear.ITEMS.register(FMLJavaModLoadingContext.get().getModEventBus());
         InfectedDeployment.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModeModules.contribute(this);
+        if (EXTENDED) {
+            try {
+                var module = Class.forName("com.cdp.infected.InfectedProvider").asSubclass(ModeModule.class)
+                        .getConstructor().newInstance();
+                ModeModules.contribute(module);
+                InfectedDeployment.bridge = (InfectedDeployment.Bridge) module;
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Cannot load the Infected deployment provider", error);
+            }
+        }
     }
 
     @Override public ResourceLocation id() { return ResourceLocation.fromNamespaceAndPath(ID, TYPE); }

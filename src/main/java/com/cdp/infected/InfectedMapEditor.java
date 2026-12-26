@@ -52,7 +52,8 @@ final class InfectedMapEditor implements ModeMapEditPort {
     }
 
     private Optional<BaseTeam> team(String name, String key) {
-        return supportsPointLayer(key) ? map.getMapTeams().getTeamByName(name) : Optional.empty();
+        return supportsPointLayer(key) && ("survivors".equals(name) || "infected".equals(name))
+                ? map.getMapTeams().getTeamByName(name) : Optional.empty();
     }
 
     @Override public boolean supportsObjectFeature(String key) { return end.supportsObjectFeature(key); }
