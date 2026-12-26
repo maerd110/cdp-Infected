@@ -15,6 +15,7 @@ minecraft {
     mappings channel: 'parchment', version: '2023.09.03-1.20.1'
     runs {
         configureEach {
+            property 'infected.test.original', project.hasProperty('testOriginal').toString()
             workingDirectory project.file(findProperty('deploymentRunDir') ?: "build/infected-qa/${name}")
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', layout.buildDirectory.file('createSrgToMcp/output.srg').get().asFile.absolutePath
@@ -26,7 +27,7 @@ minecraft {
         server { args '--nogui' }
         gameTestServer {
             workingDirectory project.file(findProperty('gameTestRunDir') ?: 'build/infected-qa/gametest')
-            jvmArgs '--add-modules=jdk.random'
+            jvmArgs '--add-modules=jdk.random', '-XX:ActiveProcessorCount=4', '-Xmx1500m'
             property 'forge.enabledGameTestNamespaces', 'cdp_infected'
         }
     }
@@ -52,6 +53,14 @@ def verifyHost = { File coreJarFile, expected256, expected512 ->
     }
 }
 verifyHost(coreJar, codpattern_sha256, codpattern_sha512)
+def original = hasProperty('baselineJar') ? file(property('baselineJar')) : null
+def originalGame = hasProperty('testOriginal')
+def originalHash = '270c9c2499151e9486e51a025f6feed9781f83bf827a23d7d0165a6388937713'
+if (original) verifyHost(original, originalHash,
+        '062a60d8fe95ae743243fe49b219aedb31f80ec9402f5f57db93b178d43f9ca34ad84f6e57fe9a3c07d0aaa05db59f9ab0786b1398c0c1ad2664d69969c45dc2')
+if (originalGame && (!original || !gradle.startParameter.taskNames.every {
+    it.tokenize(':').last() in ['runGameTestServer', 'runServer', 'runClient']
+})) throw new GradleException('-PtestOriginal requires -PbaselineJar and an isolated run task')
 def hostCoordinate = "${codpattern_version}-${codpattern_sha256}"
 repositories {
     exclusiveContent {
@@ -62,14 +71,25 @@ repositories {
             metadataSources { artifact() }
         } }
         forRepositories(fg.repository)
-        filter { includeModule 'local.codpattern', 'cod-pattern' }
+        filter { includeModule 'local.infected', 'cod-pattern' }
     }
     maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
+    if (originalGame) exclusiveContent {
+        forRepository { repositories.ivy {
+            name = 'originalCodPattern'
+            url = original.parentFile.toURI()
+            patternLayout { artifact original.name }
+            metadataSources { artifact() }
+        } }
+        forRepositories(fg.repository)
+        filter { includeModule 'local.infected', 'cod-original' }
+    }
 }
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
-    implementation fg.deobf("local.codpattern:cod-pattern:${hostCoordinate}")
+    add(originalGame ? 'compileOnly' : 'implementation', fg.deobf("local.infected:cod-pattern:${hostCoordinate}"))
+    if (originalGame) runtimeOnly fg.deobf("local.infected:cod-original:${codpattern_version}-${originalHash}")
     implementation fg.deobf('curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543')
 }
 
@@ -97,9 +117,6 @@ tasks.register('checkInfectedRules', JavaExec) {
 tasks.named('check') { dependsOn 'checkInfectedRules' }
 
 if (hasProperty('baselineJar')) {
-    def original = file(property('baselineJar'))
-    verifyHost(original, '270c9c2499151e9486e51a025f6feed9781f83bf827a23d7d0165a6388937713',
-            '062a60d8fe95ae743243fe49b219aedb31f80ec9402f5f57db93b178d43f9ca34ad84f6e57fe9a3c07d0aaa05db59f9ab0786b1398c0c1ad2664d69969c45dc2')
     def compileBaseline = tasks.register('compileInfectedBaseline', JavaCompile) {
         source = fileTree('src/main/java') { exclude '**/v2/**', '**/*GameTests*.java' }
         classpath = sourceSets.main.compileClasspath.filter { !it.name.startsWith('cod-pattern-') } + files(original)
