@@ -1,3 +1,6 @@
 /.gradle/
 /build/
 /run/
+
+# Optional local distribution resolved by build.gradle
+/libs/codpattern-*.jar
