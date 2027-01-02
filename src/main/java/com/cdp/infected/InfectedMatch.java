@@ -13,7 +13,6 @@ import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.GamePhasePacket;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnSelectionReason;
-import com.phasetranscrystal.fpsmatch.core.map.SpawnSafetyValidator;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
@@ -99,12 +98,6 @@ final class InfectedMatch implements ModeRoomTickPort, ModeCombatEventPort, Mode
         vote.cancel();
     }
 
-    void deploymentChanged() {
-        ready.clear();
-        vote.cancel();
-        map.publish();
-    }
-
     @Override public boolean setPlayerReady(ServerPlayer p, boolean value) {
         if (p == null || !waiting() || !map.containsJoinedPlayer(p.getUUID()) || map.recoveryBlocked()) return false;
         if (value) ready.add(p.getUUID());
@@ -134,12 +127,8 @@ final class InfectedMatch implements ModeRoomTickPort, ModeCombatEventPort, Mode
     boolean validStartDeployment() {
         var players = members();
         if (players.isEmpty()) return false;
-        var level = map.getServerLevel();
         for (Side side : Side.values()) {
-            if (map.team(side).getSpawnPointsData().stream().noneMatch(point ->
-                    point.getDimension().equals(level.dimension()) && map.getMapArea().getBlockInclusiveAABB()
-                            .contains(net.minecraft.world.phys.Vec3.atBottomCenterOf(point.getPosition()))
-                            && SpawnSafetyValidator.isSafe(level, players.get(0), point))) {
+            if (!map.hasSafeSpawn(side, players.get(0))) {
                 broadcast("message.cdp_infected.missing_spawn", Component.translatable("team.cdp_infected." + side.id));
                 return false;
             }

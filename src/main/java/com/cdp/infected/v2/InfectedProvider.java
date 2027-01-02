@@ -3,8 +3,6 @@ package com.cdp.infected;
 import com.cdp.codpattern.app.match.deployment.api.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
-import com.cdp.codpattern.app.match.extension.ModeModule;
-import com.cdp.codpattern.app.match.model.GameModeDefinition;
 import com.cdp.codpattern.app.match.persistence.MapDefinitionCodec;
 import com.cdp.infected.InfectedStorage.MapData;
 import com.google.gson.JsonArray;
@@ -12,32 +10,19 @@ import com.google.gson.JsonObject;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.InteractionHand;
 
 import java.util.*;
 import static com.cdp.infected.InfectedMod.*;
 
-/** Loaded by name after checking the host API. This adds a provider to the existing mode. */
-public final class InfectedProvider implements ModeModule, DeploymentProvider, DeploymentReader,
-        DeploymentWriter, DeploymentValidator, InfectedDeployment.Bridge {
-    @Override public net.minecraft.network.chat.Component submit(net.minecraft.server.level.ServerPlayer player,
-            InfectedDeployment.Draft draft, int index, SpawnPointData addition) {
-        return ToolEdits.submit(player,draft,index,addition);
-    }
-
-    static final ResourceLocation TOOL = ResourceLocation.fromNamespaceAndPath(ID, "deployment_tool");
+final class InfectedProvider implements DeploymentProvider, DeploymentReader, DeploymentWriter, DeploymentValidator {
     static final String KEY = InfectedMapEditor.SCHEMA.pointLayers().get(0).key();
     static final Layer SPAWN = new Layer("spawns", KEY, Scope.ROLE, List.of("survivors","infected"),
             Shape.POINT, Cardinality.MANY, 8192, Map.of("pos", Pick.STANDING), List.of(),
-            EnumSet.of(Action.ADD, Action.MOVE, Action.ROTATE, Action.DELETE, Action.CLEAR), "spawns", "");
+            EnumSet.of(Action.ADD, Action.MOVE, Action.ROTATE, Action.DELETE, Action.CLEAR), "survivorSpawns,infectedSpawns", "");
     private static final DeploymentDescriptor DESCRIPTION = new DeploymentDescriptor(TYPE,
             ResourceLocation.fromNamespaceAndPath(ID, TYPE), 1, true, true, List.of(SPAWN),
-            EnumSet.allOf(Access.class), List.of(new DeploymentToolBinding(TOOL, TOOL,
-                    Set.of(InteractionHand.MAIN_HAND), EnumSet.allOf(Access.class))));
+            EnumSet.allOf(Access.class));
 
-    @Override public ResourceLocation id() { return ResourceLocation.fromNamespaceAndPath(ID, "extension"); }
-    @Override public List<GameModeDefinition> definitions() { return List.of(); }
-    @Override public List<DeploymentProvider> deploymentProviders() { return List.of(this); }
     @Override public DeploymentDescriptor descriptor() { return DESCRIPTION; }
     @Override public DeploymentReader reader() { return this; }
     @Override public Optional<DeploymentWriter> writer() { return Optional.of(this); }
@@ -48,7 +33,8 @@ public final class InfectedProvider implements ModeModule, DeploymentProvider, D
         var counts = new ArrayList<DeploymentSummary.Count>();
         for (var side : InfectedRules.Side.values())
             counts.add(new DeploymentSummary.Count(KEY, side.id, map.team(side).getSpawnPointsData().size()));
-        return new DeploymentSummary(counts, counts.stream().allMatch(c -> c.count() > 0) ? "ready" : "not_ready");
+        boolean ready = Arrays.stream(InfectedRules.Side.values()).allMatch(side -> map.hasSafeSpawn(side, null));
+        return new DeploymentSummary(counts, ready ? "ready" : "not_ready");
     }
 
     @Override public List<Element> read(Context context) {
@@ -81,9 +67,11 @@ public final class InfectedProvider implements ModeModule, DeploymentProvider, D
                 || !elements(old,base.revision()).equals(base.elements()))
             throw new IllegalArgumentException("Stale Infected source");
         var area = new AreaData(candidate.first(),candidate.second());
-        var bounds = MapDefinitionCodec.encode(AreaData.CODEC,area);
-        InfectedDefinition.copyUnknown(disk.getAsJsonObject("areaData"),bounds,Set.of("Position1","Position2"));
-        disk.add("areaData",bounds);
+        if (!area.equals(old.areaData())) {
+            var bounds = MapDefinitionCodec.encode(AreaData.CODEC, area);
+            InfectedDefinition.copyUnknown(disk.getAsJsonObject("areaData"), bounds, Set.of("Position1", "Position2"));
+            disk.add("areaData", bounds);
+        }
         var original = new HashMap<String,Element>();
         for (var e : base.elements()) original.put(e.id(),e);
         var ids = new HashSet<String>();
@@ -111,11 +99,20 @@ public final class InfectedProvider implements ModeModule, DeploymentProvider, D
                         net.minecraft.core.registries.Registries.DIMENSION,old.levelName()),e.anchors().get("pos"),
                         e.yaw(),e.pitch());
                 var encoded = MapDefinitionCodec.encode(SpawnPointData.CODEC,point);
-                if (prior != null) {
-                    if (sourceElement.yaw() == e.yaw() && prior.has("Yaw")) encoded.add("Yaw",prior.get("Yaw"));
-                    if (sourceElement.pitch() == e.pitch() && prior.has("Pitch")) encoded.add("Pitch",prior.get("Pitch"));
+                if (sourceElement == null) {
+                    records.add(encoded);
+                } else {
+                    if (prior == null) throw new IllegalArgumentException("Spawn changed roles without a new identity");
+                    // Update only edited attributes. Preserve explicit defaults, legacy angles and opaque fields.
+                    var changed = prior.deepCopy();
+                    if (!sourceElement.anchors().equals(e.anchors())) {
+                        if (encoded.has("Position")) changed.add("Position", encoded.get("Position"));
+                        else changed.remove("Position");
+                    }
+                    if (sourceElement.yaw() != e.yaw()) changed.addProperty("Yaw", e.yaw());
+                    if (sourceElement.pitch() != e.pitch()) changed.addProperty("Pitch", e.pitch());
+                    records.add(changed);
                 }
-                records.add(prior == null ? encoded : InfectedDefinition.retainPoint(prior,encoded));
             }
             if (candidate.touchedScopes().contains(new ScopeKey(KEY,role))
                     || candidate.touchedScopes().isEmpty() && candidate.touchedLayers().contains(KEY))
@@ -131,11 +128,11 @@ public final class InfectedProvider implements ModeModule, DeploymentProvider, D
         for (var e : candidate.elements()) {
             var p = e.anchors().get("pos");
             if (!bounds.contains(p.getCenter()) || !bounds.contains(p.above().getCenter()))
-                return List.of(new Issue("outside","deploy.cdp_infected.excluded_points",List.of(),e.id(),"pos"));
+                return List.of(new Issue("outside","deployment.cdp_infected.infected.excluded_points",List.of(),e.id(),"pos"));
             present.add(e.scope());
         }
         if (purpose == Purpose.START && !present.containsAll(SPAWN.keys()))
-            return List.of(new Issue("not_ready","deploy.cdp_infected.need_both",List.of(),"",""));
+            return List.of(new Issue("not_ready","deployment.cdp_infected.infected.need_both",List.of(),"",""));
         return List.of();
     }
 }

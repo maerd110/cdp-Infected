@@ -2,6 +2,8 @@ package com.cdp.infected;
 
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +29,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.MissingMappingsEvent;
 import net.minecraftforge.registries.RegistryObject;
 
 import java.util.UUID;
@@ -43,6 +46,17 @@ public final class InfectedGear {
             "Final survivor", 8, AttributeModifier.Operation.ADDITION);
 
     private InfectedGear() {}
+
+    /** Never remap an obsolete stack and its custom NBT to an item that can open a privileged session. */
+    @SubscribeEvent
+    public static void missingItems(MissingMappingsEvent event) {
+        for (var entry : event.getMappings(Registries.ITEM, InfectedMod.ID)) {
+            if (!"deployment_tool".equals(entry.getKey().getPath())) continue;
+            entry.ignore();
+            LogUtils.getLogger().warn("Removed {}. Old stacks disappear without conversion. "
+                    + "Use the COD Pattern Map Deployment key or codpattern:map_deployment_tool instead.", entry.getKey());
+        }
+    }
 
     static void equip(InfectedMap map, ServerPlayer player) {
         clearLastStand(player);

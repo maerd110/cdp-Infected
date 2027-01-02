@@ -1,5 +1,6 @@
 package com.cdp.infected;
 
+import com.cdp.codpattern.app.match.deployment.api.DeploymentValidator.Purpose;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentWriter.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.model.RoomId;
@@ -12,7 +13,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 
 import java.util.*;
 
-/** Linked only by the extended-host branch of the isolated test. */
+/** Detached V2 conversion test on a native 4,096-point legacy fixture. */
 final class InfectedWriterGameTests {
     static void exercise(GameTestHelper test) {
         var level = test.getLevel();
@@ -27,6 +28,8 @@ final class InfectedWriterGameTests {
         doc.addProperty("extension","ok");
         var rows = doc.getAsJsonArray(InfectedDefinition.SURVIVORS);
         rows.get(17).getAsJsonObject().addProperty("identity",17);
+        rows.get(17).getAsJsonObject().addProperty("Pitch",0);
+        rows.get(17).getAsJsonObject().addProperty("Kind","INITIAL");
         long start = System.nanoTime();
         var original = InfectedProvider.elements(data,"revision");
         var base = new Base(RoomId.of(data.gameType(),data.mapName()),"revision",data.levelName().toString(),doc,runtime,original);
@@ -40,10 +43,20 @@ final class InfectedWriterGameTests {
         long prepare = System.nanoTime();
         var value = writer.prepare(base,candidate);
         long validate = System.nanoTime();
-        test.assertTrue(writer.validate(value,candidate,com.cdp.codpattern.app.match.deployment.api.DeploymentValidator.Purpose.SAVE).isEmpty(), "Batch validation");
+        test.assertTrue(writer.validate(value,candidate,Purpose.SAVE).isEmpty(), "Batch validation");
         long finish = System.nanoTime();
+        var required = writer.validate(value,candidate,Purpose.START);
+        test.assertTrue(required.size() == 1 && "not_ready".equals(required.get(0).code())
+                && "deployment.cdp_infected.infected.need_both".equals(required.get(0).translationKey()),
+                "Missing-role validation in the shared workbench");
+        var clipped = new Candidate(bounds.pos1(),new BlockPos(63,67,63),edited,Set.of(old.layer()),Set.of());
+        var outside = writer.validate(value,clipped,Purpose.SAVE);
+        test.assertTrue(outside.size() == 1 && "outside".equals(outside.get(0).code())
+                && "deployment.cdp_infected.infected.excluded_points".equals(outside.get(0).translationKey()),
+                "Out-of-range validation in the shared workbench");
         var row = value.persisted().getAsJsonArray(InfectedDefinition.SURVIVORS).get(16).getAsJsonObject();
         test.assertTrue(old.yaw()==1 && row.get("Yaw").getAsFloat()==721f && row.get("identity").getAsInt()==17
+                && row.has("Pitch") && row.get("Kind").getAsString().equals("INITIAL")
                 && rows.size()==4096 && value.persisted().has("extension"), "Identity of moved legacy spawn");
         System.out.printf("Infected 4096 points view/prepare/validate us=%d/%d/%d%n",
                 (prepare-start)/1000,(validate-prepare)/1000,(finish-validate)/1000);

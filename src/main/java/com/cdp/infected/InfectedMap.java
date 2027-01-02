@@ -2,6 +2,7 @@ package com.cdp.infected;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.ModeRoomBackedMap;
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.model.*;
 import com.cdp.codpattern.app.match.model.result.ModeOperationResult;
@@ -80,6 +81,26 @@ public final class InfectedMap extends BaseMap implements ModeRoomBackedMap, End
     }
 
     BaseTeam team(Side side) { return getMapTeams().getTeamByName(side.id).orElseThrow(); }
+
+    boolean hasSafeSpawn(Side side, ServerPlayer player) {
+        return team(side).getSpawnPointsData().stream().anyMatch(point -> safeSpawn(point, player));
+    }
+
+    private boolean safeSpawn(SpawnPointData point, ServerPlayer player) {
+        var feet = point.getPosition();
+        var bounds = getMapArea().getBlockInclusiveAABB();
+        return point.getDimension().equals(getServerLevel().dimension())
+                && bounds.contains(feet.getCenter()) && bounds.contains(feet.above().getCenter())
+                // Start checks use the original player-specific collision probe, even on a remote map.
+                // Management summaries have no player and must never load remote chunks.
+                && (player == null || SpawnSafetyValidator.isSafe(getServerLevel(), player, point))
+                && DeploymentPicking.standing(getServerLevel(), feet, null).isEmpty();
+    }
+
+    @Override public boolean teleportToPoint(ServerPlayer player, SpawnPointData data) {
+        // Reject unsafe assignments and let the host retry other points. Spectators use the host's own center.
+        return (containsSpectator(player) || safeSpawn(data, player)) && super.teleportToPoint(player, data);
+    }
 
     Side side(ServerPlayer player) {
         return findTeamNameByPlayer(player).map(id -> INFECTED.id.equals(id) ? INFECTED : SURVIVORS).orElse(null);

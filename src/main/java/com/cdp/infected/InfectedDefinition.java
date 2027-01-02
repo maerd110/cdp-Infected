@@ -3,7 +3,6 @@ package com.cdp.infected;
 import com.cdp.codpattern.app.match.persistence.MapDefinitionCodec;
 import com.cdp.codpattern.config.storage.MapStorageRegistration;
 import com.cdp.infected.InfectedStorage.MapData;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -14,25 +13,15 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.List;
 import java.util.Set;
 
-/** Preserve opaque fields during ordinary saves as well as edits. Only the original tool performs
- * positional array surgery outside the host's identity-aware batch writer. */
+/** Batch saves only verify native data. Point mutations are owned by the identity-aware V2 writer. */
 enum InfectedDefinition implements MapStorageRegistration.DefinitionPolicy {
     INSTANCE;
 
     static final String SURVIVORS = "survivorSpawns", INFECTED = "infectedSpawns", END = "matchEndTeleportPoint";
     private static final Set<String> POINT = Set.of("Position", "Dimension", "Yaw", "Pitch", "Kind");
     private static final Set<String> ROOT = Set.of("mapName", "gameType", "areaData", "levelName", SURVIVORS, INFECTED, END);
-    private record Mutation(MapData before, String field, int removed) {}
-    private static final ThreadLocal<Mutation> LEGACY = new ThreadLocal<>();
 
-    public boolean requireUnchangedBatchDefinition() { return true; }
-
-    static void originalEdit(MapData before, String field, int removed, Runnable write) {
-        if (LEGACY.get() != null) throw new IllegalStateException("Nested legacy edit");
-        LEGACY.set(new Mutation(before,field,removed));
-        try { write.run(); }
-        finally { LEGACY.remove(); }
-    }
+    @Override public boolean requireUnchangedBatchDefinition() { return true; }
 
     @Override public void accept(JsonObject doc) {
         var data = MapDefinitionCodec.decode(MapData.CODEC, doc);
@@ -74,37 +63,18 @@ enum InfectedDefinition implements MapStorageRegistration.DefinitionPolicy {
     }
 
     @Override public void preserveExtensions(JsonObject previous, JsonObject encoded) {
-        var mutation = LEGACY.get();
         var old = MapDefinitionCodec.decode(MapData.CODEC, previous);
         var next = MapDefinitionCodec.decode(MapData.CODEC, encoded);
-        if (!old.levelName().equals(next.levelName()) || mutation != null && !old.equals(mutation.before()))
+        if (!old.levelName().equals(next.levelName())
+                || !old.survivorSpawns().equals(next.survivorSpawns())
+                || !old.infectedSpawns().equals(next.infectedSpawns()))
             throw new IllegalArgumentException("Stale Infected definition");
         copyUnknown(previous, encoded, ROOT);
         copyUnknown(previous.getAsJsonObject("areaData"), encoded.getAsJsonObject("areaData"),
                 Set.of("Position1","Position2"));
         if (previous.has(END) && encoded.has(END))
             retainPoint(previous.getAsJsonObject(END), encoded.getAsJsonObject(END));
-        retainArray(previous, encoded, SURVIVORS, mutation);
-        retainArray(previous, encoded, INFECTED, mutation);
-    }
-
-    private static void retainArray(JsonObject previous, JsonObject encoded, String key, Mutation mutation) {
-        JsonArray source = previous.getAsJsonArray(key), target = encoded.getAsJsonArray(key);
-        boolean editing = mutation != null && key.equals(mutation.field());
-        int removed = editing ? mutation.removed() : -1;
-        int change = target.size() - source.size();
-        if (removed >= source.size() || (removed >= 0 ? change != -1 : change != 0 && (!editing || change != 1)))
-            throw new IllegalArgumentException("Ambiguous spawn edit");
-        for (int n = 0; n < target.size(); n++) {
-            int from = removed >= 0 && n >= removed ? n + 1 : n;
-            if (from == source.size()) continue; // Only an explicitly appended legacy spawn can be new.
-            var a = source.get(from).getAsJsonObject();
-            var b = target.get(n).getAsJsonObject();
-            var before = decode(a);
-            var after = decode(b);
-            if (!before.equals(after) && !(editing && change == 0 && before.getPosition().equals(after.getPosition())))
-                throw new IllegalArgumentException("Unproven spawn identity");
-            retainPoint(a,b);
-        }
+        encoded.add(SURVIVORS, previous.getAsJsonArray(SURVIVORS).deepCopy());
+        encoded.add(INFECTED, previous.getAsJsonArray(INFECTED).deepCopy());
     }
 }

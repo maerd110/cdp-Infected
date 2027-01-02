@@ -3,10 +3,8 @@ package com.cdp.infected;
 import com.cdp.codpattern.app.match.persistence.CommonModeMapData;
 import com.cdp.codpattern.app.match.persistence.MapDefinitionCodec;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
-import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.compat.fpsmatch.map.FpsMatchMapRegistry;
 import com.cdp.codpattern.config.storage.MapStorageRegistration;
-import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -61,14 +59,7 @@ public final class InfectedStorage implements ModeMapMutationProvider {
         var holder = new SaveHolder.Builder<>(MapData.CODEC)
                 .withReadHandler(INSTANCE::load)
                 .withWriteHandler(manager -> FpsMatchMapRegistry.listMaps(TYPE).forEach(map ->
-                        manager.saveMapInBatch(TYPE, map.getMapName(), () -> {
-                            if (InfectedMod.EXTENDED) INSTANCE.save(map, manager);
-                            else {
-                                var snapshot = INSTANCE.capturePayload(map);
-                                InfectedDefinition.originalEdit(snapshot, "", -1,
-                                        () -> manager.saveData(snapshot, map.getMapName(), true));
-                            }
-                        })))
+                        manager.saveMapInBatch(TYPE, map.getMapName(), () -> INSTANCE.save(map, manager))))
                 .build();
         event.registerMapData(MapData.class,
                 new MapStorageRegistration(TYPE, InfectedMod.ID, TYPE, List.of(), InfectedDefinition.INSTANCE, null), holder);
@@ -113,56 +104,6 @@ public final class InfectedStorage implements ModeMapMutationProvider {
         map.team(SURVIVORS).clearPlayerSpawnPointAssignments();
         map.team(INFECTED).clearPlayerSpawnPointAssignments();
         map.setMatchEndTeleportPoint(data.matchEndTeleportPoint().orElse(null));
-    }
-
-    static boolean editable(InfectedMap map) {
-        var server = map.getServerLevel().getServer();
-        return map.isWaitingPhase() && !map.recoveryBlocked() && !map.getMapTeams().hasMembers()
-                && !map.termination().hasLease(map.roomId())
-                && MapManagementService.editBlockedReason(server, map.roomId(), "idle",
-                        map.termination().progress(map.roomId()).offlinePending() > 0).isEmpty()
-                && FpsMatchMapRegistry.findByName(TYPE, map.getMapName()).orElse(null) == map;
-    }
-
-    /** The original host has no custom batch provider. Publish one native file under its management lock.
-     * Prepare and exchange the idle instance before writing, so a failed write can restore the old owner. */
-    static InfectedMap update(InfectedMap map, MapData data, String field, int removed) {
-        var server = map.getServerLevel().getServer();
-        if (InfectedMod.EXTENDED || !server.isSameThread() || !editable(map))
-            throw new IllegalStateException("Infected map is locked");
-        var before = INSTANCE.capturePayload(map);
-        if (before.equals(data)) return map;
-        var core = FPSMCore.getInstance();
-        try (var reservation = ServerMapStorage.get(server).beginManagement(TYPE)) {
-            InfectedMap next;
-            try (var scope = com.cdp.codpattern.app.match.management.MapMutationResources
-                    .reuseOnly(map.getMapTeams().replacementTeams().keySet())) {
-                next = INSTANCE.create(map.getServerLevel(), map.getMapName(), data.areaData(), data);
-            } catch (Exception failure) { throw new IllegalStateException("Cannot construct replacement", failure); }
-            if (!INSTANCE.capturePayload(next).equals(data)) throw new IllegalArgumentException("Lossy spawn edit");
-            boolean teams = false, rules = false;
-            core.replaceIdleMap(map, next);
-            try {
-                map.getMapTeams().transferScoreboardTeamsTo(next.getMapTeams());
-                teams = true;
-                core.playerStateRules().transferIdleScope(map,next);
-                rules = true;
-                InfectedDefinition.originalEdit(before, field, removed,
-                        () -> core.getFPSMDataManager().saveData(data, data.mapName(), true));
-            } catch (RuntimeException | LinkageError failure) {
-                try {
-                    core.replaceIdleMap(next,map);
-                    if (rules) core.playerStateRules().transferIdleScope(next,map);
-                    if (teams) next.getMapTeams().transferScoreboardTeamsTo(map.getMapTeams());
-                } catch (RuntimeException rollback) {
-                    reservation.unresolved();
-                    failure.addSuppressed(rollback);
-                }
-                throw failure;
-            }
-            next.match.deploymentChanged();
-            return next;
-        }
     }
 
     @Override public InfectedMap createMap(ServerLevel level, CommonModeMapData common, Object payload) {
